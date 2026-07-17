@@ -26,18 +26,46 @@ sequenceDiagram
     end
 ```
 
-Vertices with no dependency relationship run concurrently. If you need to
-limit parallelism, gate it inside your callback (for example with a
-semaphore channel); the walker itself does not throttle.
+Vertices with no dependency relationship run concurrently. To limit
+parallelism, set `Concurrency` on a `Walker` before its first `Update`:
 
 ```go
-sem := make(chan struct{}, 4) // at most 4 at a time
-err := g.Walk(func(v dag.Vertex) error {
-    sem <- struct{}{}
-    defer func() { <-sem }()
-    return run(v)
-})
+w := &dag.Walker{
+    Callback:    run,
+    Reverse:     true,
+    Concurrency: 4, // at most 4 callbacks at a time; 0 means unlimited
+}
+w.Update(&g)
+err := w.Wait()
 ```
+
+Dependency ordering is unaffected — the limit only caps how many callbacks
+execute simultaneously.
+
+`Walk` refuses a graph that contains a cycle or a self-reference: it runs
+nothing and returns the validation error. (Walking such a graph would
+otherwise wait forever, since every vertex on a cycle waits for another.)
+
+## Cancellation
+
+`WalkContext` ties a walk to a `context.Context`. Once the context ends, no
+further callback starts; callbacks already running are not interrupted, so
+check the context inside long-running callbacks too. The context error is
+joined into the result:
+
+```go
+ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+defer cancel()
+
+err := g.WalkContext(ctx, func(v dag.Vertex) error {
+    return run(ctx, v)
+})
+// on timeout: errors.Is(err, context.DeadlineExceeded) == true
+```
+
+The lower-level equivalent is `Walker.Cancel`, which stops scheduling new
+vertices; `Wait` still waits for callbacks already in flight. Vertices
+skipped by cancellation record no result and no error.
 
 ## Errors cascade
 

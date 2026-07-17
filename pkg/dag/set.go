@@ -11,11 +11,11 @@ import (
 // implement to control the key under which they are stored. Values that do
 // not implement it are keyed by their own value, which must be comparable.
 type Hashable interface {
-	Hashcode() interface{}
+	Hashcode() any
 }
 
 // hashcode returns the key used to store v in sets and edge maps.
-func hashcode(v interface{}) interface{} {
+func hashcode(v any) any {
 	if h, ok := v.(Hashable); ok {
 		return h.Hashcode()
 	}
@@ -23,20 +23,20 @@ func hashcode(v interface{}) interface{} {
 }
 
 // Set is an unordered collection of unique values, keyed by hashcode.
-type Set map[interface{}]interface{}
+type Set map[any]any
 
 // Add inserts v into the set.
-func (s Set) Add(v interface{}) {
+func (s Set) Add(v any) {
 	s[hashcode(v)] = v
 }
 
 // Delete removes v from the set if present.
-func (s Set) Delete(v interface{}) {
+func (s Set) Delete(v any) {
 	delete(s, hashcode(v))
 }
 
 // Include reports whether v is in the set.
-func (s Set) Include(v interface{}) bool {
+func (s Set) Include(v any) bool {
 	_, ok := s[hashcode(v)]
 	return ok
 }
@@ -79,7 +79,7 @@ func (s Set) Difference(other Set) Set {
 
 // Filter returns a new set holding the values of s for which cb returns
 // true.
-func (s Set) Filter(cb func(interface{}) bool) Set {
+func (s Set) Filter(cb func(any) bool) Set {
 	result := make(Set)
 	for _, v := range s {
 		if cb(v) {
@@ -96,8 +96,8 @@ func (s Set) Len() int {
 
 // List returns a sequence over the values of the set, in no particular
 // order.
-func (s Set) List() iter.Seq[interface{}] {
-	return func(yield func(interface{}) bool) {
+func (s Set) List() iter.Seq[any] {
+	return func(yield func(any) bool) {
 		for _, v := range s {
 			if !yield(v) {
 				return

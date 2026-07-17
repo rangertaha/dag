@@ -48,6 +48,18 @@ type Walker struct {
 	// on the target — the convention used by AcyclicGraph.Walk.
 	Reverse bool
 
+	// Concurrency, when positive, limits how many callbacks run at once.
+	// Zero means unlimited. It must be set before the first Update.
+	Concurrency int
+
+	// sem enforces Concurrency; created on the first Update.
+	sem chan struct{}
+
+	// cancelAll is closed by Cancel to stop the whole walk; cancelled
+	// records that it happened. Guarded by mu.
+	cancelAll chan struct{}
+	cancelled bool
+
 	// mu guards the graph bookkeeping below. Only Update mutates it.
 	mu       sync.Mutex
 	vertices Set
@@ -113,6 +125,25 @@ func (w *Walker) init() {
 	}
 	if w.states == nil {
 		w.states = make(map[Vertex]*walkerState)
+	}
+	if w.sem == nil && w.Concurrency > 0 {
+		w.sem = make(chan struct{}, w.Concurrency)
+	}
+	if w.cancelAll == nil {
+		w.cancelAll = make(chan struct{})
+	}
+}
+
+// Cancel stops the walk: vertices that have not started yet are skipped and
+// record no result. Callbacks already running are not interrupted; Wait
+// still waits for them. Cancelling more than once is a no-op.
+func (w *Walker) Cancel() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.init()
+	if !w.cancelled {
+		w.cancelled = true
+		close(w.cancelAll)
 	}
 }
 
@@ -307,6 +338,8 @@ func (w *Walker) runVertex(v Vertex, state *walkerState) {
 		select {
 		case <-state.cancel:
 			return
+		case <-w.cancelAll:
+			return
 		case res = <-current.result:
 			// Loop to confirm this generation wasn't superseded while we
 			// waited.
@@ -315,16 +348,28 @@ func (w *Walker) runVertex(v Vertex, state *walkerState) {
 		}
 	}
 
-	// Dependencies may resolve at the same moment the vertex is removed;
-	// prefer the cancellation.
+	// Dependencies may resolve at the same moment the vertex is removed or
+	// the walk cancelled; prefer the cancellation.
 	select {
 	case <-state.cancel:
+		return
+	case <-w.cancelAll:
 		return
 	default:
 	}
 
 	var err error
 	if res == depSuccess || res == depSoftFailure {
+		if w.sem != nil {
+			select {
+			case w.sem <- struct{}{}:
+				defer func() { <-w.sem }()
+			case <-state.cancel:
+				return
+			case <-w.cancelAll:
+				return
+			}
+		}
 		err = w.Callback(v)
 	}
 

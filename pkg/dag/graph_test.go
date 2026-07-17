@@ -186,8 +186,8 @@ type hashedVertex struct {
 	data int // not part of identity
 }
 
-func (v hashedVertex) Hashcode() interface{} { return v.id }
-func (v hashedVertex) Name() string          { return v.id }
+func (v hashedVertex) Hashcode() any { return v.id }
+func (v hashedVertex) Name() string  { return v.id }
 
 func TestGraphHashable(t *testing.T) {
 	var g Graph

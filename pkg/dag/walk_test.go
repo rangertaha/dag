@@ -295,6 +295,47 @@ func TestWalkerForward(t *testing.T) {
 	rec.assertBefore(t, "a", "b")
 }
 
+func TestWalkerConcurrencyLimit(t *testing.T) {
+	// 10 independent vertices with Concurrency 2: never more than 2 in
+	// flight at once.
+	var g AcyclicGraph
+	for i := range 10 {
+		g.Add(i)
+	}
+
+	var mu sync.Mutex
+	running, peak := 0, 0
+	w := &Walker{
+		Concurrency: 2,
+		Callback: func(Vertex) error {
+			mu.Lock()
+			running++
+			if running > peak {
+				peak = running
+			}
+			mu.Unlock()
+
+			time.Sleep(10 * time.Millisecond)
+
+			mu.Lock()
+			running--
+			mu.Unlock()
+			return nil
+		},
+	}
+	w.Update(&g)
+
+	if err := w.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if peak > 2 {
+		t.Fatalf("expected at most 2 concurrent callbacks, got %d", peak)
+	}
+	if peak < 2 {
+		t.Fatalf("expected the limit to be reached, peak was %d", peak)
+	}
+}
+
 func TestAcyclicGraphWalkEmpty(t *testing.T) {
 	var g AcyclicGraph
 	if err := g.Walk(func(Vertex) error { return nil }); err != nil {

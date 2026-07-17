@@ -22,11 +22,15 @@ var version string
 //  3. a "dev" value annotated with the VCS revision when building from
 //     source.
 func Version() string {
-	if version != "" {
-		return version
-	}
-
 	bi, ok := debug.ReadBuildInfo()
+	return resolveVersion(version, bi, ok)
+}
+
+// resolveVersion implements Version's precedence rules on explicit inputs.
+func resolveVersion(injected string, bi *debug.BuildInfo, ok bool) string {
+	if injected != "" {
+		return injected
+	}
 	if !ok {
 		return "dev"
 	}

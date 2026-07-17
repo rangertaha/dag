@@ -3,6 +3,7 @@
 package dag
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -60,13 +61,11 @@ func (g *AcyclicGraph) Ancestors(vs ...Vertex) Set {
 	}
 
 	result := make(Set)
-	err := g.DepthFirstWalk(start, func(v Vertex, _ int) error {
+	// The callback never fails, so neither can the walk.
+	_ = g.DepthFirstWalk(start, func(v Vertex, _ int) error {
 		result.Add(v)
 		return nil
 	})
-	if err != nil {
-		return nil
-	}
 	return result
 }
 
@@ -181,7 +180,12 @@ func (g *AcyclicGraph) Root() (Vertex, error) {
 	case 0:
 		return nil, fmt.Errorf("no roots found")
 	default:
-		return nil, fmt.Errorf("multiple roots: %#v", roots)
+		names := make([]string, len(roots))
+		for i, root := range roots {
+			names[i] = VertexName(root)
+		}
+		slices.Sort(names)
+		return nil, fmt.Errorf("multiple roots: %s", strings.Join(names, ", "))
 	}
 }
 
@@ -216,7 +220,12 @@ func (g *AcyclicGraph) Validate() error {
 	if _, err := g.Root(); err != nil {
 		return err
 	}
+	return g.validateCycles()
+}
 
+// validateCycles reports every cycle and self-reference in the graph,
+// joined into one error.
+func (g *AcyclicGraph) validateCycles() error {
 	var err error
 	for _, cycle := range g.Cycles() {
 		names := make([]string, len(cycle))
@@ -225,19 +234,10 @@ func (g *AcyclicGraph) Validate() error {
 		}
 
 		// Tarjan yields the component in reverse traversal order; flip it
-		// so the cycle reads in dependency direction, then rotate the
-		// shortest (then lexically smallest) name to the front so the same
-		// cycle always renders the same way.
+		// so the cycle reads in dependency direction, then rotate it so the
+		// same cycle always renders the same way.
 		slices.Reverse(names)
-		first := 0
-		for i := 1; i < len(names); i++ {
-			shorter := len(names[i]) < len(names[first])
-			tie := len(names[i]) == len(names[first]) && names[i] < names[first]
-			if shorter || tie {
-				first = i
-			}
-		}
-		names = append(names[first:], names[:first]...)
+		names = rotateSmallestFirst(names)
 
 		err = errors.Join(err, fmt.Errorf("cycle:\n  %s", strings.Join(names, "\n  ")))
 	}
@@ -249,6 +249,21 @@ func (g *AcyclicGraph) Validate() error {
 	}
 
 	return err
+}
+
+// rotateSmallestFirst rotates a cycle's names so the shortest (then
+// lexically smallest) name comes first, giving every rendering of the same
+// cycle an identical starting point.
+func rotateSmallestFirst(names []string) []string {
+	first := 0
+	for i := 1; i < len(names); i++ {
+		shorter := len(names[i]) < len(names[first])
+		tie := len(names[i]) == len(names[first]) && names[i] < names[first]
+		if shorter || tie {
+			first = i
+		}
+	}
+	return append(names[first:], names[:first]...)
 }
 
 // Cycles returns the cycles between the graph's vertices. Self-referencing
@@ -266,10 +281,53 @@ func (g *AcyclicGraph) Cycles() [][]Vertex {
 // Walk visits every vertex of the graph in parallel where possible, in
 // dependency order: a vertex runs only after everything it depends on has
 // completed. Errors from all callbacks are joined into the returned error.
+//
+// If the graph contains a cycle or a self-referencing vertex — which could
+// never finish walking — Walk runs nothing and returns the validation
+// error.
 func (g *AcyclicGraph) Walk(cb WalkFunc) error {
+	// A cycle would deadlock the walk: every vertex on it waits for
+	// another. Refuse it up front.
+	if err := g.validateCycles(); err != nil {
+		return err
+	}
+
 	w := &Walker{Callback: cb, Reverse: true}
 	w.Update(g)
 	return w.Wait()
+}
+
+// WalkContext is like Walk but stops once ctx is done: no callback starts
+// after the context ends. Callbacks already running are not interrupted —
+// respect ctx inside the callback for prompt cancellation. When the context
+// ends the walk early, its error is joined into the returned error.
+func (g *AcyclicGraph) WalkContext(ctx context.Context, cb WalkFunc) error {
+	if err := g.validateCycles(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	w := &Walker{
+		Reverse: true,
+		Callback: func(v Vertex) error {
+			// Once ctx ends, skip the vertex: this is the guarantee that no
+			// callback starts after cancellation. The context error itself
+			// is reported once, below.
+			if ctx.Err() != nil {
+				return nil
+			}
+			return cb(v)
+		},
+	}
+	w.Update(g)
+
+	err := w.Wait()
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		err = errors.Join(err, ctxErr)
+	}
+	return err
 }
 
 // TopologicalOrder returns a topological sort of the graph: every edge's

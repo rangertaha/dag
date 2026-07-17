@@ -32,6 +32,6 @@ func (e *basicEdge) Target() Vertex {
 	return e.T
 }
 
-func (e *basicEdge) Hashcode() interface{} {
-	return [...]interface{}{e.S, e.T}
+func (e *basicEdge) Hashcode() any {
+	return [...]any{e.S, e.T}
 }

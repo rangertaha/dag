@@ -51,7 +51,7 @@ func TestSetDifference(t *testing.T) {
 }
 
 func TestSetFilter(t *testing.T) {
-	got := setNames(makeSet("a", "bb", "ccc").Filter(func(v interface{}) bool {
+	got := setNames(makeSet("a", "bb", "ccc").Filter(func(v any) bool {
 		return len(v.(string)) > 1
 	}))
 	if !slices.Equal(got, []string{"bb", "ccc"}) {

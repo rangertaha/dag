@@ -29,8 +29,12 @@ everything that depends on it is skipped automatically.
 - **Graph & AcyclicGraph** — vertices can be any Go value; edges express
   dependencies (`source` depends on `target`).
 - **Parallel walk** — every vertex runs as soon as its dependencies finish;
-  independent vertices run concurrently. Errors cascade: dependents of a
-  failed vertex are skipped, and all errors are joined into one.
+  independent vertices run concurrently, with an optional concurrency
+  limit. Errors cascade: dependents of a failed vertex are skipped, and all
+  errors are joined into one. Cyclic graphs are rejected instead of
+  deadlocking.
+- **Cancellation** — `WalkContext` ties a walk to a `context.Context`;
+  `Walker.Cancel` stops a walk directly.
 - **Live updates** — the lower-level `Walker` accepts graph updates *during*
   a walk: add or remove vertices and edges mid-execution.
 - **Validation** — cycle detection (Tarjan's strongly connected components),

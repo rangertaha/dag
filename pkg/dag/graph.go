@@ -10,7 +10,7 @@ import (
 
 // Vertex of the graph. Any value may be a vertex; values that do not
 // implement Hashable must be comparable.
-type Vertex interface{}
+type Vertex any
 
 // NamedVertex is an optional interface a Vertex can implement to provide a
 // human-friendly name, used when rendering the graph.
@@ -48,8 +48,8 @@ type Subgrapher interface {
 type Graph struct {
 	vertices  Set
 	edges     Set
-	downEdges map[interface{}]Set
-	upEdges   map[interface{}]Set
+	downEdges map[any]Set
+	upEdges   map[any]Set
 }
 
 // DirectedGraph implements Grapher.
@@ -67,10 +67,10 @@ func (g *Graph) init() {
 		g.edges = make(Set)
 	}
 	if g.downEdges == nil {
-		g.downEdges = make(map[interface{}]Set)
+		g.downEdges = make(map[any]Set)
 	}
 	if g.upEdges == nil {
-		g.upEdges = make(map[interface{}]Set)
+		g.upEdges = make(map[any]Set)
 	}
 }
 
@@ -272,15 +272,27 @@ func (g *Graph) sortedVertexNames() ([]string, map[string]Vertex) {
 	return names, byName
 }
 
+// sortedDeps returns the vertices v depends on, sorted by name.
+func (g *Graph) sortedDeps(v Vertex) []Vertex {
+	targets := g.downEdgesNoCopy(v)
+	deps := make([]Vertex, 0, targets.Len())
+	for _, target := range targets {
+		deps = append(deps, target)
+	}
+	sort.Slice(deps, func(i, j int) bool {
+		return VertexName(deps[i]) < VertexName(deps[j])
+	})
+	return deps
+}
+
 // sortedDepNames returns the names of the vertices v depends on, sorted.
 func (g *Graph) sortedDepNames(v Vertex) []string {
-	targets := g.downEdgesNoCopy(v)
-	deps := make([]string, 0, targets.Len())
-	for _, target := range targets {
-		deps = append(deps, VertexName(target))
+	deps := g.sortedDeps(v)
+	names := make([]string, len(deps))
+	for i, dep := range deps {
+		names[i] = VertexName(dep)
 	}
-	sort.Strings(deps)
-	return deps
+	return names
 }
 
 // String returns a human-friendly rendering of the graph: each vertex name

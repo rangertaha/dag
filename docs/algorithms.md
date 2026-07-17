@@ -99,6 +99,10 @@ Mermaid flowchart; `Graph.String()` produces a plain-text adjacency listing.
 All three are deterministic — vertices and edges are sorted by name — so
 their output is stable across runs and safe to diff or golden-test against.
 
+Pass `&dag.DotOpts{DrawCycles: true}` to either renderer to highlight edges
+that participate in a cycle (including self-references) in red — handy for
+showing *why* `Validate` failed.
+
 ```sh
 # render a PNG with graphviz
 go run ./yourtool | dot -Tpng -o graph.png
